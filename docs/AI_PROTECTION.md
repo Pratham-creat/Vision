@@ -30,3 +30,23 @@ The endpoint is `POST /api/v1/protection/optimize`. It returns the protected ima
 ## Evaluation
 
 Use images with permission. Compare original and protected images using the same recognition, morphing, and face-swap systems and settings. Record identity verification rates, morph/swap success rates, face-detection/alignment failures, and image-quality metrics. Include held-out systems and JPEG/resize/crop robustness tests. Do not claim protection unless the measured attack success rate falls while human-visible quality remains acceptable.
+
+
+## Black-box evaluation with ChatGPT and Gemini
+
+The consumer ChatGPT and Gemini interfaces do not expose the image-generation gradients or model weights needed for direct end-to-end adversarial optimization. Vision therefore treats them as black-box evaluation targets.
+
+For each trial:
+1. Upload an original image to Vision and generate its protected PNG.
+2. In ChatGPT, submit the protected PNG with the same editing prompt used for the control trial. Save the generated result.
+3. Repeat with Gemini using the same prompt and settings.
+4. Record the output in Vision using `POST /api/v1/evaluation/external` as multipart form data:
+   - `image_id`: the Vision upload ID
+   - `provider`: `chatgpt` or `gemini`
+   - `outcome`: `distorted`, `successful_morph`, `unchanged`, or `uncertain`
+   - `notes`: optional prompt/settings and observations
+   - `file`: generated image file
+
+The endpoint stores the generated image under the local storage directory and appends a JSONL trial record. It also reports Laplacian variance as a simple sharpness statistic. Sharpness is not a reliable standalone measure of morph success; use human review and consistent paired control trials.
+
+Run paired controls using both original and protected inputs, identical prompts, identical output settings, and multiple trials. Record the tool/model version and date. Do not compare unrelated prompts or different generation settings. This harness records observations; it does not automatically establish that ChatGPT or Gemini was blocked.
