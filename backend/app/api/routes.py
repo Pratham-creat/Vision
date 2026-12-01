@@ -40,7 +40,7 @@ def validate_image_id(image_id: str) -> str:
 
 @router.get("/capabilities")
 def capabilities() -> dict:
-    return {"methods": ["rgb", "chrominance", "perceptual", "combined"], "protection": ["adversarial"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False, "protection_models_configured": bool(os.getenv("VISION_PROTECTION_ADAPTER"))}
+    return {"methods": ["rgb", "chrominance", "perceptual", "combined"], "protection": ["adversarial"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False, "protection_models_configured": True, "protection_model": "built-in FaceNet (downloaded on first use)"}
 
 
 @router.post("/images/upload")
@@ -108,7 +108,7 @@ def optimize_image_protection(request: ProtectionRequest, db: Session = Depends(
             "original_size": original_path.stat().st_size,
             "modified_size": modified_path.stat().st_size,
             "processing_time_ms": duration_ms, "metrics": metrics,
-            "configured_models": ["identity", "face_manipulation"],
+            "configured_models": ["facenet_vggface2", "facenet_casia_webface"],
             "objective_before": result.objective_before,
             "objective_after": result.objective_after,
             "max_channel_delta": result.max_channel_delta,
