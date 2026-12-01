@@ -49,7 +49,7 @@ export { API };
 export async function protectImage(imageId: string, filename: string, budget: number, iterations: number, seed: number) {
   const response = await fetch(endpoint("/api/v1/protection/optimize"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ image_id: imageId, filename, budget, iterations, seed, eot_samples: 3 }),
+    body: JSON.stringify({ image_id: imageId, filename, budget, iterations, seed, eot_samples: 4 }),
   });
   if (!response.ok) throw new Error(await parseError(response));
   return response.json() as Promise<ProcessResult & {
