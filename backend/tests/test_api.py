@@ -48,3 +48,33 @@ def test_capabilities_expose_face_privacy_protection():
         capabilities = client.get("/api/v1/capabilities").json()
         assert "adversarial" in capabilities["protection"]
         assert "combined" in capabilities["methods"]
+
+
+def test_external_evaluation_records_chatgpt_or_gemini_output():
+    from backend.app.services.image_service import path_for
+
+    output = BytesIO()
+    Image.new("RGB", (32, 24), (120, 80, 50)).save(output, "PNG")
+    with TestClient(app) as client:
+        uploaded = client.post("/api/v1/images/upload", files={
+            "file": ("source.png", output.getvalue(), "image/png")
+        })
+        assert uploaded.status_code == 200
+        image_id = uploaded.json()["image_id"]
+        path_for(image_id, "modified").write_bytes(output.getvalue())
+        generated = BytesIO()
+        Image.new("RGB", (40, 30), (20, 30, 40)).save(generated, "PNG")
+        response = client.post(
+            "/api/v1/evaluation/external",
+            data={
+                "image_id": image_id,
+                "provider": "chatgpt",
+                "outcome": "distorted",
+                "notes": "manual black-box test",
+            },
+            files={"file": ("generated.png", generated.getvalue(), "image/png")},
+        )
+        assert response.status_code == 200
+        assert response.json()["recorded"] is True
+        assert response.json()["provider"] == "chatgpt"
+        assert response.json()["output_width"] == 40
