@@ -1,4 +1,4 @@
-export type Method = "rgb" | "chrominance" | "perceptual" | "combined" | "adversarial";
+export type Method = "adversarial" | "rgb" | "chrominance" | "perceptual" | "combined";
 export type Metrics = {
   psnr: number;
   ssim: number;
