@@ -41,11 +41,10 @@ def controlled_rgb(rgb: np.ndarray, config: PerturbationConfig) -> np.ndarray:
         return rgb.copy()
     rng = np.random.default_rng(config.seed)
     amplitude = min(config.budget, 32.0)
-    # Average independent proposals instead of accumulating a random walk.
+    # Accumulate proposals, then project the final output back into the budget.
     noise = np.zeros(rgb.shape, dtype=np.float32)
     for _ in range(config.iterations):
         noise += rng.uniform(-amplitude, amplitude, rgb.shape).astype(np.float32)
-    noise /= config.iterations
     return _bounded_rgb(rgb, rgb.astype(np.float32) + noise, amplitude)
 
 
