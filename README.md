@@ -75,7 +75,7 @@ Interactive OpenAPI documentation is available at `/docs`.
 
 ## Perturbation methods
 
-RGB mode applies reproducible, bounded channel noise. Chrominance mode changes YCrCb chroma while leaving luminance separate. Perceptual mode proposes CIELAB chroma changes, rescales them against CIEDE2000, then clips safely back to RGB. Combined mode runs all three methods independently on the same original image, averages their RGB deltas, and clips the fused per-channel displacement to the configured budget. It is an experimental fusion baseline; evaluate it against each individual method rather than assuming it is more robust. These methods are image-processing controls, not guaranteed model defenses. The optional adversarial mode detects the largest face and optimizes a bounded perturbation against two built-in FaceNet identity encoders. Install `backend/requirements-protection.txt`; pretrained weights download on first use. This is an identity-privacy research baseline, not a proven defense against every face-morphing or face-swap generator. See [docs/AI_PROTECTION.md](docs/AI_PROTECTION.md).
+RGB mode averages reproducible noise proposals and enforces the configured maximum per-channel RGB displacement. Chrominance mode perturbs YCrCb chroma, converts back to RGB, then enforces the same per-channel displacement bound. Perceptual mode proposes CIELAB chroma changes and checks the final quantized RGB image against the configured per-pixel CIEDE2000 threshold; pixels that cannot satisfy the threshold are restored to their original values. Combined mode generates independently seeded RGB, chrominance, and perceptual proposals, averages their RGB deltas, and enforces a final per-channel RGB displacement bound. It is an experimental fusion baseline, not an optimizer; evaluate it against each individual method rather than assuming it is more robust. These methods are image-processing controls, not guaranteed model defenses. The optional adversarial mode detects the largest face and optimizes a bounded perturbation against two built-in FaceNet identity encoders. Install `backend/requirements-protection.txt`; pretrained weights download on first use. This is an identity-privacy research baseline, not a proven defense against every face-morphing or face-swap generator. See [docs/AI_PROTECTION.md](docs/AI_PROTECTION.md).
 
 ## Metrics
 
@@ -91,7 +91,7 @@ pytest backend/tests
 python -m pytest backend\tests
 ```
 
-Tests cover perturbation bounds, dimensions, reproducibility, color conversion, metrics, difference maps, upload validation, API processing, export behavior, and preservation of the input array.
+Tests cover perturbation bounds, zero-budget identity, deterministic output, invalid configurations, upload validation, API processing, and optional protection dependency handling.
 
 ## Research methodology and limitations
 
