@@ -6,8 +6,17 @@ const endpoint = (path: string) => `${API}${path}`;
 async function parseError(response: Response): Promise<string> {
   const text = await response.text();
   try {
-    const parsed = JSON.parse(text) as { detail?: string };
-    return parsed.detail || text;
+    const parsed = JSON.parse(text) as {
+      detail?: string | Array<{ loc?: Array<string | number>; msg?: string; type?: string }>;
+    };
+    if (typeof parsed.detail === "string") return parsed.detail;
+    if (Array.isArray(parsed.detail)) {
+      return parsed.detail.map((issue) => {
+        const field = issue.loc?.filter((part) => part !== "body").join(".") || "request";
+        return `${field}: ${issue.msg ?? issue.type ?? "Invalid value"}`;
+      }).join("; ");
+    }
+    return text || `Request failed (${response.status})`;
   } catch {
     return text || `Request failed (${response.status})`;
   }
