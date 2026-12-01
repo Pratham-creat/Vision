@@ -11,7 +11,11 @@ from dataclasses import dataclass
 from functools import lru_cache
 from typing import Any, Callable
 
+import logging
+
 import numpy as np
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -101,9 +105,10 @@ def load_protection_models() -> ProtectionModelBundle:
         identity_model = _FaceNetEncoder.build("vggface2").to(device).eval()
         transfer_model = _FaceNetEncoder.build("casia-webface").to(device).eval()
     except Exception as exc:
+        logger.exception("Failed to initialize the built-in FaceNet protection models")
         raise RuntimeError(
-            "Could not load the built-in FaceNet models. Check your internet connection "
-            "for the first-time model download, then retry."
+            f"Could not load the built-in FaceNet models ({type(exc).__name__}: {exc}). "
+            "If this is the first run, verify internet access so the pretrained weights can download."
         ) from exc
 
     return ProtectionModelBundle(identity_model, transfer_model, detector)
