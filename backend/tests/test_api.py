@@ -26,8 +26,9 @@ def test_upload_and_process():
         assert client.get(f"/api/v1/images/{image_id}/download?variant=modified").status_code == 200
 
 
-def test_protection_endpoint_reports_unconfigured_adapter(monkeypatch):
-    monkeypatch.delenv("VISION_PROTECTION_ADAPTER", raising=False)
+def test_protection_endpoint_reports_missing_optional_models(monkeypatch):
+    from backend.app.api import routes
+    monkeypatch.setattr(routes, "load_protection_models", lambda: (_ for _ in ()).throw(RuntimeError("Built-in AI protection needs facenet-pytorch.")))
     output = BytesIO()
     Image.new("RGB", (10, 8), (120, 80, 50)).save(output, "PNG")
     with TestClient(app) as client:
@@ -39,10 +40,10 @@ def test_protection_endpoint_reports_unconfigured_adapter(monkeypatch):
             "image_id": image_id, "budget": 4, "iterations": 2,
         })
         assert response.status_code == 503
-        assert "VISION_PROTECTION_ADAPTER" in response.json()["detail"]
+        assert "facenet-pytorch" in response.json()["detail"]
 
 
-def test_capabilities_expose_model_aware_protection():
+def test_capabilities_expose_face_privacy_protection():
     with TestClient(app) as client:
         capabilities = client.get("/api/v1/capabilities").json()
         assert "adversarial" in capabilities["protection"]
