@@ -19,9 +19,9 @@ class ProtectionRequest(BaseModel):
     image_id: str
     filename: str | None = Field(default=None, max_length=255)
     budget: float = Field(default=4.0, ge=0, le=16)
-    iterations: int = Field(default=20, ge=1, le=200)
+    iterations: int = Field(default=40, ge=1, le=200)
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
-    eot_samples: int = Field(default=3, ge=1, le=16)
+    eot_samples: int = Field(default=4, ge=1, le=16)
 
 
 class MetricsResponse(BaseModel):
