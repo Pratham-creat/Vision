@@ -24,29 +24,41 @@ The protection mode targets the largest detected face. Images without a sufficie
 
 ## Requirements
 
-- Python 3.11+
+- **Python 3.12 recommended** (the FaceNet dependency currently requires older NumPy/Pillow versions that do not install cleanly on Python 3.13)
 - Node.js 20+
 - Internet connection for the first download of pretrained FaceNet weights
 - CPU is supported; a dedicated GPU is not required
 
 ## Install — Windows PowerShell
 
-Run from the repository root:
+Install Python 3.12 if it is not already installed. Check with:
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -3.12 --version
+```
+
+Run from the repository root. Use a fresh environment; do not reuse the Python 3.13 virtual environment:
+
+```powershell
+py -3.12 -m venv .venv312
+.\.venv312\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r backend\requirements.txt
 python -m pip install -r backend\requirements-protection.txt
+```
+
+Install frontend dependencies in a separate terminal or after the backend install:
+
+```powershell
 Set-Location frontend
 npm install
 ```
 
-The optional protection requirements install PyTorch and facenet-pytorch. PyTorch installation size and runtime can be significant on an 8 GB machine.
+PyTorch and pretrained FaceNet weights are sizeable. On an 8 GB machine, run the protection workflow on CPU and close memory-heavy applications.
 
 ## Run
 
-Terminal 1 — from the repository root, with the virtual environment active:
+Terminal 1 — from the repository root, with the Python 3.12 virtual environment active:
 
 ```powershell
 uvicorn backend.app.main:app --reload --port 8000
