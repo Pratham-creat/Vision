@@ -1,59 +1,32 @@
-# Model-aware image protection research
+# AI face-privacy protection
 
-Vision's `adversarial` mode is an optional, local PyTorch optimization path. It optimizes a small, bounded RGB perturbation against two differentiable surrogate models:
+Vision's `adversarial` mode is a built-in, local research baseline. It detects the largest face in an uploaded image, then optimizes small bounded RGB changes against two independently trained FaceNet identity encoders (VGGFace2 and CASIA-Webface). The protected face crop is restored into the original image; pixels outside that crop remain unchanged.
 
-- **Identity representation:** lower cosine similarity between the source and protected image embeddings.
-- **Face-manipulation representation:** increase divergence in a differentiable face-morphing / face-swap conditioning representation. The adapter can combine landmarks, alignment features, and generator-conditioning features in one fixed-size tensor.
+## Install
 
-The optimizer uses an L-infinity pixel budget, a small total-variation regularizer, and expectation-over-transformations (small resize and photometric changes). Original uploads are retained; the protected result is written to the normal modified-image slot and receives the normal image-quality metrics.
-
-## Configure local models
-
-Install the optional PyTorch dependency using a wheel appropriate for the machine's CPU or CUDA runtime:
+From the repository root, activate the project's virtual environment and install the optional models:
 
 ```powershell
 python -m pip install -r backend/requirements-protection.txt
 ```
 
-Create a local Python adapter module. Its `load_models()` factory must return an object exposing two PyTorch modules:
+The first protection run downloads pretrained weights and may require an internet connection. The models run on CPU by default. This can take time, especially on an 8 GB laptop.
 
-- `identity_model`: accepts BCHW RGB float tensors in [0, 1], returns a batch-first identity embedding tensor.
-- `manipulation_model`: accepts BCHW RGB float tensors in [0, 1], returns a batch-first face-morphing / face-swap conditioning representation. A wrapper may combine differentiable landmark, alignment, and generator-conditioning features.
+## Use
 
-Set the environment variable before starting the API:
+Start the backend and frontend as described in the main README. Upload a clear, front-facing image with one visible face, select **AI privacy protection (FaceNet)**, and run the protection. The default is a 4/255 maximum per-channel pixel budget, 40 optimization iterations, and four expectation-over-transformations samples. The original image is retained.
 
-```powershell
-$env:VISION_PROTECTION_ADAPTER = "my_vision_models:load_models"
-uvicorn backend.app.main:app --reload --port 8000
-```
+The endpoint is `POST /api/v1/protection/optimize`. It returns the protected image, difference map, PSNR, SSIM, CIEDE2000, maximum channel delta, and before/after surrogate identity objective.
 
-The adapter and model weights are intentionally not bundled or downloaded. Select models whose licenses permit this use. Keep model preprocessing inside the adapter modules; do not silently normalize or resize in a way that invalidates the [0, 1] RGB adapter contract.
+## Scope and limitations
 
-## API
+- The built-in objective targets identity embeddings from two FaceNet models. It is relevant to identity extraction and may transfer to some identity-conditioned face manipulation pipelines.
+- It does **not** include a differentiable face-morphing or face-swap generator. It therefore does not establish protection against those systems. Morphing and swapping resistance must be measured against separate, held-out tools.
+- Only the largest detected face is protected. Other faces and the rest of the image remain unchanged.
+- Detection can fail on profiles, occlusion, very small faces, unusual lighting, or multiple overlapping faces.
+- Recompression, resizing, cropping, screenshots, denoising, and adaptive preprocessing may weaken or remove the perturbation.
+- No static image modification can guarantee failure across all AI systems. A lower FaceNet similarity score is not proof of universal protection.
 
-`POST /api/v1/protection/optimize`
+## Evaluation
 
-```json
-{
-  "image_id": "uploaded-image-uuid",
-  "budget": 4,
-  "iterations": 20,
-  "seed": 42,
-  "eot_samples": 3
-}
-```
-
-The response includes image URLs, perceptual metrics, the maximum per-channel displacement, and before/after surrogate objective values. A missing adapter returns HTTP 503. It does not silently fall back to random noise.
-
-## Evaluation protocol
-
-Use consented images and compare original, RGB, chrominance, perceptual, combined, and adversarial outputs. Keep the same detector / recognition / morphing model, model version, prompt, preprocessing, and transformation settings. Report:
-
-- Identity cosine similarity and verification TAR/FAR at fixed thresholds.
-- Landmark normalized mean error and face detection / alignment success.
-- Morph / swap success rate on a consented evaluation set.
-- PSNR, SSIM, mean CIEDE2000, and human visual inspection.
-- Robustness after JPEG recompression, resize, crop, screenshot, and color-space conversion.
-- Held-out model performance; do not evaluate only on the models used to optimize the perturbation.
-
-A successful reduction on the two surrogate models is not proof of transfer to arbitrary AI systems. This implementation is not a universal shield and cannot make an uploaded static image dynamically disintegrate. It can only test whether bounded changes reduce performance of specified models.
+Use images with permission. Compare original and protected images using the same recognition, morphing, and face-swap systems and settings. Record identity verification rates, morph/swap success rates, face-detection/alignment failures, and image-quality metrics. Include held-out systems and JPEG/resize/crop robustness tests. Do not claim protection unless the measured attack success rate falls while human-visible quality remains acceptable.
