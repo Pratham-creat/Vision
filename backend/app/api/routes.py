@@ -9,7 +9,7 @@ import time
 
 import numpy as np
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -24,6 +24,9 @@ from engine.export.image_export import encode_png
 from engine.metrics.difference_map import make_difference_map
 from engine.metrics.perceptual_metrics import calculate_metrics
 from engine.preprocessing.image_loader import load_image
+from PIL import Image
+from io import BytesIO
+import cv2
 from engine.perturbation.adversarial import optimize_protection
 from evaluation.adapters.unconfigured import unavailable_message
 from engine.perturbation.processors import PerturbationConfig
@@ -162,6 +165,67 @@ def compare(request: ProcessRequest, db: Session = Depends(get_db)) -> dict:
 @router.post("/evaluation/metrics")
 def metrics(request: ProcessRequest, db: Session = Depends(get_db)) -> dict:
     return compare(request, db)
+
+
+@router.post("/evaluation/external")
+async def record_external_evaluation(
+    image_id: str = Form(...),
+    provider: str = Form(...),
+    outcome: str = Form(...),
+    notes: str = Form(""),
+    file: UploadFile = File(...),
+) -> dict:
+    """Record a black-box result produced manually by ChatGPT or Gemini.
+
+    This endpoint measures output sharpness and stores the operator's observed
+    outcome. It does not claim to automatically prove adversarial protection.
+    """
+    validate_image_id(image_id)
+    if provider not in {"chatgpt", "gemini"}:
+        raise HTTPException(422, "provider must be chatgpt or gemini.")
+    if outcome not in {"distorted", "successful_morph", "unchanged", "uncertain"}:
+        raise HTTPException(422, "Invalid evaluation outcome.")
+    if file.content_type not in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
+        raise HTTPException(415, "Upload the generated JPG, PNG, or WebP image.")
+    original_path = path_for(image_id, "original")
+    protected_path = path_for(image_id, "modified")
+    if not original_path.exists() or not protected_path.exists():
+        raise HTTPException(404, "Protect this image in Vision before recording an external result.")
+    data = await file.read()
+    if not data or len(data) > settings.max_upload_size:
+        raise HTTPException(413, "Generated image is empty or exceeds the upload limit.")
+    try:
+        generated = np.asarray(load_image(data))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    gray = cv2.cvtColor(generated, cv2.COLOR_RGB2GRAY)
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    output_path = settings.storage_dir / f"{image_id}_{provider}_external.png"
+    output_path.write_bytes(encode_png(generated))
+    record = {
+        "image_id": image_id,
+        "provider": provider,
+        "outcome": outcome,
+        "notes": notes[:1000],
+        "output_width": int(generated.shape[1]),
+        "output_height": int(generated.shape[0]),
+        "laplacian_sharpness": sharpness,
+        "output_path": str(output_path),
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    log_path = settings.storage_dir / "external_evaluations.jsonl"
+    with log_path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record) + "\\n")
+    return {
+        "recorded": True,
+        "provider": provider,
+        "outcome": outcome,
+        "output_width": record["output_width"],
+        "output_height": record["output_height"],
+        "laplacian_sharpness": sharpness,
+        "message": "External result recorded. The outcome is an operator observation, not an automated protection guarantee.",
+    }
 
 
 @router.post("/evaluation/ai", response_model=AIResponse)
