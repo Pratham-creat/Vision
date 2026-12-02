@@ -1,97 +1,120 @@
-# VISION
+# VISION — AI Image Privacy Research Prototype
 
-VISION is a local, research-oriented image perturbation workstation. It applies bounded RGB, chrominance, or CIELAB-constrained perturbations and reports measurable similarity results. It does **not** claim universal protection against machine-vision systems; AI evaluation is an optional adapter surface and is clearly reported as unavailable until configured.
+VISION is a local image-protection prototype that applies bounded adversarial pixel perturbations to a detected face and measures resulting image-quality changes. Its built-in experimental objective uses two pretrained FaceNet identity encoders.
 
-## Architecture
+**Important:** this is a FaceNet identity-embedding baseline inspired by research such as PhotoGuard. It is not an implementation of the original PhotoGuard method and does not guarantee prevention of AI editing, face swaps, morphing, or deepfakes.
 
-- `engine/` — independent NumPy/Pillow/OpenCV/scikit-image processing modules.
-- `backend/` — FastAPI routes, Pydantic validation, SQLite experiment history, and safe image storage.
-- `frontend/` — React + Vite + TypeScript + Tailwind UI with a compact imaging-workstation layout.
+## Main workflow
 
-## Requirements and installation
+1. Upload a JPG, PNG, or WebP image (maximum 15 MB).
+2. Run local face-privacy perturbation.
+3. Compare the original and protected images with the draggable split view.
+4. Download the protected PNG and inspect measured quality metrics.
+5. Review previous runs in History.
 
-Python 3.11+ and Node.js 20+ are recommended.
+The protection mode targets the largest detected face. Images without a sufficiently clear face are rejected. The original upload is preserved.
 
-### macOS/Linux
+## Technology
 
-```bash
-python -m venv .venv
-source .venv/bin/activate
-pip install -r backend/requirements.txt
-cd frontend
-npm install
-```
+- Frontend: React, TypeScript, Vite
+- API: FastAPI and Pydantic
+- Image processing: NumPy, Pillow, OpenCV, scikit-image
+- Optional local model stack: PyTorch and facenet-pytorch
+- Experiment records: SQLite and SQLAlchemy
 
-### Windows PowerShell
+## Requirements
+
+- **Python 3.12 recommended** (the FaceNet dependency currently requires older NumPy/Pillow versions that do not install cleanly on Python 3.13)
+- Node.js 20+
+- Internet connection for the first download of pretrained FaceNet weights
+- CPU is supported; a dedicated GPU is not required
+
+## Install — Windows PowerShell
+
+Install Python 3.12 if it is not already installed. Check with:
 
 ```powershell
-py -3 -m venv .venv
-.\.venv\Scripts\Activate.ps1
+py -3.12 --version
+```
+
+Run from the repository root. Use a fresh environment; do not reuse the Python 3.13 virtual environment:
+
+```powershell
+py -3.12 -m venv .venv312
+.\.venv312\Scripts\Activate.ps1
+python -m pip install --upgrade pip
 python -m pip install -r backend\requirements.txt
+python -m pip install -r backend\requirements-protection.txt
+```
+
+Install frontend dependencies in a separate terminal or after the backend install:
+
+```powershell
 Set-Location frontend
 npm install
 ```
+
+PyTorch and pretrained FaceNet weights are sizeable. On an 8 GB machine, run the protection workflow on CPU and close memory-heavy applications.
 
 ## Run
 
-From the repository root, start the API:
-
-```bash
-uvicorn backend.app.main:app --reload --port 8000
-```
-
-In another terminal:
-
-```bash
-cd frontend
-npm run dev
-```
-
-PowerShell equivalents:
+Terminal 1 — from the repository root, with the Python 3.12 virtual environment active:
 
 ```powershell
 uvicorn backend.app.main:app --reload --port 8000
+```
+
+Terminal 2:
+
+```powershell
 Set-Location frontend
 npm run dev
 ```
 
-Open `http://localhost:5173`. Configure `VITE_API_URL` if the backend is hosted elsewhere. The backend stores files and the SQLite database under `storage/`; the original upload is never overwritten.
+Open http://localhost:5173. API documentation is available at http://localhost:8000/docs.
 
-## API
+If the frontend cannot connect to the API, create `frontend/.env` with:
+
+```env
+VITE_API_URL=http://localhost:8000
+```
+
+## API endpoints
 
 - `GET /health`
-- `GET /api/v1/capabilities`
-- `POST /api/v1/images/upload` multipart field `file`
-- `POST /api/v1/images/process` JSON: `image_id`, `method`, `budget`, `iterations`, `seed`
-- `POST /api/v1/images/compare`
+- `POST /api/v1/images/upload`
+- `POST /api/v1/protection/optimize`
 - `GET /api/v1/images/history`
-- `GET /api/v1/images/{image_id}`
 - `GET /api/v1/images/{image_id}/download?variant=original|modified|difference`
-- `POST /api/v1/evaluation/metrics`
-- `POST /api/v1/evaluation/ai`
 
-Interactive OpenAPI documentation is available at `/docs`.
+## Reported metrics
 
-## Perturbation methods
+PSNR, SSIM, mean CIEDE2000, mean absolute RGB difference, maximum channel difference, changed-pixel percentage, image dimensions, file sizes, and processing duration.
 
-RGB mode applies reproducible, bounded channel noise. Chrominance mode changes YCrCb chroma while leaving luminance separate. Perceptual mode proposes CIELAB chroma changes, rescales them against CIEDE2000, then clips safely back to RGB. These methods are image-processing controls, not guaranteed model defenses.
+These are image-quality measurements. They do not measure whether a particular image-editing model was successfully blocked. The optimization objective is a surrogate identity-embedding objective; it should not be presented as measured face-swap or deepfake prevention.
 
-## Metrics
+## Research limitations
 
-The backend computes PSNR, SSIM, mean CIEDE2000, mean absolute RGB difference, maximum channel difference, changed-pixel percentage, dimensions, file sizes, and processing duration. LPIPS is intentionally not required so the core application remains lightweight and deterministic; it can be added as a separate optional adapter.
+- Only the largest detected face is processed.
+- Face detection may fail for profiles, occlusions, small faces, or poor lighting.
+- JPEG recompression, resizing, cropping, screenshots, denoising, and adaptive preprocessing can weaken the perturbation.
+- The project does not include a differentiable face-swap or morphing generator.
+- Results must be evaluated on held-out recognition and editing systems before making transfer or robustness claims.
+- No image perturbation can guarantee protection against all current or future AI systems.
 
-## Testing
+## Tests
 
-```bash
-pytest backend/tests
-```
+From the repository root:
 
 ```powershell
 python -m pytest backend\tests
 ```
 
-Tests cover perturbation bounds, dimensions, reproducibility, color conversion, metrics, difference maps, upload validation, API processing, export behavior, and preservation of the input array.
+Frontend production build:
 
-## Research methodology and limitations
+```powershell
+Set-Location frontend
+npm run build
+```
 
-Record the method, budget, iterations, seed, metrics, and processing time for each experiment. Compare original and modified images under controlled settings, then evaluate compatible models through an explicit adapter that returns labels and confidence values. No API key is bundled, no model result is fabricated, and an unavailable adapter is reported as “AI evaluation not configured.” Results are image/model/dataset specific and should not be generalized without an appropriate benchmark.
+A successful build is not evidence that the protection objective works against external AI editing systems; those require separate controlled evaluation.

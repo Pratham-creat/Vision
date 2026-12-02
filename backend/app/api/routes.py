@@ -1,10 +1,15 @@
 from __future__ import annotations
 
+import importlib.util
 import json
 import logging
+import os
 import re
+import time
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile
+import numpy as np
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -12,8 +17,17 @@ from sqlalchemy.orm import Session
 from backend.app.core.config import settings
 from backend.app.database.session import get_db
 from backend.app.models.experiment import Experiment
-from backend.app.schemas.api import AIRequest, AIResponse, ProcessRequest, ProcessResponse
+from backend.app.schemas.api import AIRequest, AIResponse, ProcessRequest, ProcessResponse, ProtectionRequest, ProtectionResponse
 from backend.app.services.image_service import path_for, process_image, save_upload
+from backend.app.services.protection_models import load_protection_models
+from engine.export.image_export import encode_png
+from engine.metrics.difference_map import make_difference_map
+from engine.metrics.perceptual_metrics import calculate_metrics
+from engine.preprocessing.image_loader import load_image
+from PIL import Image
+from io import BytesIO
+import cv2
+from engine.perturbation.adversarial import optimize_protection
 from evaluation.adapters.unconfigured import unavailable_message
 from engine.perturbation.processors import PerturbationConfig
 
@@ -30,7 +44,7 @@ def validate_image_id(image_id: str) -> str:
 
 @router.get("/capabilities")
 def capabilities() -> dict:
-    return {"methods": ["rgb", "chrominance", "perceptual"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False}
+    return {"methods": ["rgb", "chrominance", "perceptual", "combined"], "protection": ["adversarial"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False, "protection_models_configured": importlib.util.find_spec("facenet_pytorch") is not None, "protection_model": "built-in FaceNet (downloaded on first use)"}
 
 
 @router.post("/images/upload")
@@ -56,6 +70,56 @@ def process(request: ProcessRequest, db: Session = Depends(get_db)) -> dict:
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc)) from exc
     except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+
+
+@router.post("/protection/optimize", response_model=ProtectionResponse)
+def optimize_image_protection(request: ProtectionRequest, db: Session = Depends(get_db)) -> dict:
+    validate_image_id(request.image_id)
+    original_path = path_for(request.image_id, "original")
+    if not original_path.exists():
+        raise HTTPException(404, "Image was not found.")
+    try:
+        models = load_protection_models()
+        original = np.asarray(load_image(original_path))
+        started = time.perf_counter()
+        result = optimize_protection(
+            original, models, budget=request.budget, iterations=request.iterations,
+            seed=request.seed, eot_samples=request.eot_samples,
+        )
+        duration_ms = (time.perf_counter() - started) * 1000
+        modified = result.image
+        modified_path = path_for(request.image_id, "modified")
+        difference_path = path_for(request.image_id, "difference")
+        modified_path.write_bytes(encode_png(modified))
+        make_difference_map(original, modified).save(difference_path, format="PNG", optimize=True)
+        metrics = calculate_metrics(original, modified)
+        filename = request.filename or request.image_id
+        record = Experiment(
+            id=request.image_id, filename=filename, method="adversarial",
+            budget=request.budget, duration_ms=duration_ms,
+            original_path=str(original_path), modified_path=str(modified_path),
+            metrics_json=json.dumps(metrics), width=original.shape[1], height=original.shape[0],
+        )
+        db.merge(record)
+        db.commit()
+        return {
+            "image_id": request.image_id, "filename": filename,
+            "original_url": f"/api/v1/images/{request.image_id}/download?variant=original",
+            "modified_url": f"/api/v1/images/{request.image_id}/download?variant=modified",
+            "difference_url": f"/api/v1/images/{request.image_id}/download?variant=difference",
+            "width": original.shape[1], "height": original.shape[0],
+            "original_size": original_path.stat().st_size,
+            "modified_size": modified_path.stat().st_size,
+            "processing_time_ms": duration_ms, "metrics": metrics,
+            "configured_models": ["facenet_vggface2", "facenet_casia_webface"],
+            "objective_before": result.objective_before,
+            "objective_after": result.objective_after,
+            "max_channel_delta": result.max_channel_delta,
+        }
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    except (ValueError, TypeError) as exc:
         raise HTTPException(422, str(exc)) from exc
 
 
@@ -101,6 +165,67 @@ def compare(request: ProcessRequest, db: Session = Depends(get_db)) -> dict:
 @router.post("/evaluation/metrics")
 def metrics(request: ProcessRequest, db: Session = Depends(get_db)) -> dict:
     return compare(request, db)
+
+
+@router.post("/evaluation/external")
+async def record_external_evaluation(
+    image_id: str = Form(...),
+    provider: str = Form(...),
+    outcome: str = Form(...),
+    notes: str = Form(""),
+    file: UploadFile = File(...),
+) -> dict:
+    """Record a black-box result produced manually by ChatGPT or Gemini.
+
+    This endpoint measures output sharpness and stores the operator's observed
+    outcome. It does not claim to automatically prove adversarial protection.
+    """
+    validate_image_id(image_id)
+    if provider not in {"chatgpt", "gemini"}:
+        raise HTTPException(422, "provider must be chatgpt or gemini.")
+    if outcome not in {"distorted", "successful_morph", "unchanged", "uncertain"}:
+        raise HTTPException(422, "Invalid evaluation outcome.")
+    if file.content_type not in {"image/jpeg", "image/jpg", "image/png", "image/webp"}:
+        raise HTTPException(415, "Upload the generated JPG, PNG, or WebP image.")
+    original_path = path_for(image_id, "original")
+    protected_path = path_for(image_id, "modified")
+    if not original_path.exists() or not protected_path.exists():
+        raise HTTPException(404, "Protect this image in Vision before recording an external result.")
+    data = await file.read()
+    if not data or len(data) > settings.max_upload_size:
+        raise HTTPException(413, "Generated image is empty or exceeds the upload limit.")
+    try:
+        generated = np.asarray(load_image(data))
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    gray = cv2.cvtColor(generated, cv2.COLOR_RGB2GRAY)
+    sharpness = float(cv2.Laplacian(gray, cv2.CV_64F).var())
+    output_path = settings.storage_dir / f"{image_id}_{provider}_external.png"
+    output_path.write_bytes(encode_png(generated))
+    record = {
+        "image_id": image_id,
+        "provider": provider,
+        "outcome": outcome,
+        "notes": notes[:1000],
+        "output_width": int(generated.shape[1]),
+        "output_height": int(generated.shape[0]),
+        "laplacian_sharpness": sharpness,
+        "output_path": str(output_path),
+        "created_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    }
+    log_path = settings.storage_dir / "external_evaluations.jsonl"
+    with log_path.open("a", encoding="utf-8") as stream:
+        stream.write(json.dumps(record) + "\\n")
+    return {
+        "recorded": True,
+        "provider": provider,
+        "outcome": outcome,
+        "output_width": record["output_width"],
+        "output_height": record["output_height"],
+        "laplacian_sharpness": sharpness,
+        "message": "External result recorded. The outcome is an operator observation, not an automated protection guarantee.",
+    }
 
 
 @router.post("/evaluation/ai", response_model=AIResponse)

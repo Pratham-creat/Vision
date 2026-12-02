@@ -1,0 +1,3 @@
+# Optional pretrained local face-privacy models.
+torch>=2.2.0
+facenet-pytorch>=2.6.0
