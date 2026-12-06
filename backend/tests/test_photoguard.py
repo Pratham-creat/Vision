@@ -116,10 +116,12 @@ def test_photoguard_route_end_to_end_with_fake_models(monkeypatch, fake_encoder,
     from fastapi.testclient import TestClient
     from backend.app.api import routes
     from backend.app.main import app
-    from backend.app.services.photoguard_models import PhotoGuardModels
+    from backend.app.services.photoguard_models import PhotoGuardEncoder, PhotoGuardModels
 
-    fake = PhotoGuardModels(encode=fake_encoder, edit=fake_edit, device=torch.device("cpu"), model_id="fake")
-    monkeypatch.setattr(routes, "load_photoguard_models", lambda *a, **k: fake)
+    cpu = torch.device("cpu")
+    monkeypatch.setattr(routes, "load_photoguard_encoder", lambda *a, **k: PhotoGuardEncoder(fake_encoder, cpu, "fake"))
+    monkeypatch.setattr(routes, "load_photoguard_models", lambda *a, **k: PhotoGuardModels(fake_encoder, fake_edit, cpu, "fake"))
+    monkeypatch.setattr(routes.settings, "photoguard_allow_cpu_diffusion", True)
     with TestClient(app) as client:
         image_id = _upload(client)
         response = client.post("/api/v1/protection/photoguard", json={
@@ -130,6 +132,45 @@ def test_photoguard_route_end_to_end_with_fake_models(monkeypatch, fake_encoder,
         assert client.get(f"/api/v1/images/{image_id}/download?variant=modified").status_code == 200
 
 
+def test_photoguard_route_uses_cpu_defaults(monkeypatch, fake_encoder):
+    from fastapi.testclient import TestClient
+    from backend.app.api import routes
+    from backend.app.main import app
+    from backend.app.services.photoguard_models import PhotoGuardEncoder
+
+    monkeypatch.setattr(routes, "load_photoguard_encoder", lambda *a, **k: PhotoGuardEncoder(fake_encoder, torch.device("cpu"), "fake"))
+    seen = {}
+    real = routes.encoder_attack
+
+    def spy(rgb, fn, **kw):
+        seen.update(kw)
+        return real(rgb, fn, **{**kw, "iterations": 3})  # keep the test fast
+
+    monkeypatch.setattr(routes, "encoder_attack", spy)
+    with TestClient(app) as client:
+        image_id = _upload(client)
+        assert client.post("/api/v1/protection/photoguard", json={"image_id": image_id}).status_code == 200
+    assert seen["max_side"] == 256 and seen["device"].type == "cpu"
+
+
+def test_photoguard_diffusion_refused_on_cpu_before_loading(monkeypatch):
+    from fastapi.testclient import TestClient
+    from backend.app.api import routes
+    from backend.app.main import app
+
+    monkeypatch.setattr(routes, "has_cuda", lambda: False)
+    monkeypatch.setattr(routes.settings, "photoguard_allow_cpu_diffusion", False)
+
+    def must_not_load(*a, **k):
+        raise AssertionError("large model must not be loaded")
+
+    monkeypatch.setattr(routes, "load_photoguard_models", must_not_load)
+    with TestClient(app) as client:
+        image_id = _upload(client)
+        response = client.post("/api/v1/protection/photoguard", json={"image_id": image_id, "mode": "diffusion"})
+        assert response.status_code == 503 and "CUDA" in response.json()["detail"]
+
+
 def test_photoguard_route_reports_missing_diffusers(monkeypatch):
     from fastapi.testclient import TestClient
     from backend.app.api import routes
@@ -138,7 +179,7 @@ def test_photoguard_route_reports_missing_diffusers(monkeypatch):
     def boom(*a, **k):
         raise RuntimeError("PhotoGuard modes need torch and diffusers.")
 
-    monkeypatch.setattr(routes, "load_photoguard_models", boom)
+    monkeypatch.setattr(routes, "load_photoguard_encoder", boom)
     with TestClient(app) as client:
         image_id = _upload(client)
         response = client.post("/api/v1/protection/photoguard", json={"image_id": image_id})

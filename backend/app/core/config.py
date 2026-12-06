@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     # Hub repositories move; confirm this id resolves before relying on it.
     photoguard_model_id: str = "stable-diffusion-v1-5/stable-diffusion-inpainting"
     photoguard_denoise_steps: int = 4
+    # The diffusion attack needs a CUDA GPU; on CPU it is refused unless this is set.
+    photoguard_allow_cpu_diffusion: bool = False
 
     model_config = SettingsConfigDict(env_prefix="VISION_", env_file=".env")
 

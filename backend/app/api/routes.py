@@ -22,7 +22,7 @@ from backend.app.schemas.api import (
     ProcessResponse, ProtectionRequest, ProtectionResponse,
 )
 from backend.app.services.image_service import path_for, process_image, save_upload
-from backend.app.services.photoguard_models import load_photoguard_models
+from backend.app.services.photoguard_models import has_cuda, load_photoguard_encoder, load_photoguard_models
 from backend.app.services.protection_models import load_protection_models
 from engine.export.image_export import encode_png
 from engine.metrics.difference_map import make_difference_map
@@ -143,14 +143,27 @@ def photoguard_protection(request: PhotoGuardRequest, db: Session = Depends(get_
     if not original_path.exists():
         raise HTTPException(404, "Image was not found.")
     try:
-        models = load_photoguard_models(settings.photoguard_model_id, settings.photoguard_denoise_steps)
+        if request.mode == "diffusion" and not has_cuda() and not settings.photoguard_allow_cpu_diffusion:
+            # Checked before loading anything: the full model is ~4 GB and would swap on small machines.
+            raise RuntimeError(
+                "The diffusion attack needs a CUDA GPU and is disabled on CPU. Use mode 'encoder' "
+                "on this machine, or set VISION_PHOTOGUARD_ALLOW_CPU_DIFFUSION=true to override."
+            )
+        if request.mode == "encoder":
+            models = load_photoguard_encoder(settings.photoguard_model_id)
+            attack, model_fn = encoder_attack, models.encode
+        else:
+            models = load_photoguard_models(settings.photoguard_model_id, settings.photoguard_denoise_steps)
+            attack, model_fn = diffusion_attack, models.edit
+        on_cpu = models.device.type == "cpu"
+        iterations = request.iterations or (100 if on_cpu else (200 if request.mode == "encoder" else 100))
+        max_side = request.max_side or (256 if on_cpu else 512)
         original = np.asarray(load_image(original_path))
         started = time.perf_counter()
-        attack = encoder_attack if request.mode == "encoder" else diffusion_attack
         result = attack(
-            original, models.encode if request.mode == "encoder" else models.edit,
-            device=models.device, budget=request.budget, iterations=request.iterations,
-            max_side=request.max_side, target=request.target, seed=request.seed,
+            original, model_fn,
+            device=models.device, budget=request.budget, iterations=iterations,
+            max_side=max_side, target=request.target, seed=request.seed,
         )
         duration_ms = (time.perf_counter() - started) * 1000
         modified = result.image

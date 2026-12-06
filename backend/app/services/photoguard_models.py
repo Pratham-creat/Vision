@@ -29,6 +29,52 @@ class PhotoGuardModels:
     model_id: str
 
 
+@dataclass(frozen=True)
+class PhotoGuardEncoder:
+    """VAE-only bundle for the encoder attack (about 0.3 GB, laptop-friendly)."""
+    encode: Callable[[Any], Any]
+    device: Any
+    model_id: str
+
+
+def has_cuda() -> bool:
+    """True when a CUDA GPU is usable. Cheap: does not load any model."""
+    try:
+        import torch
+    except ImportError:
+        return False
+    return bool(torch.cuda.is_available())
+
+
+@lru_cache(maxsize=1)
+def load_photoguard_encoder(model_id: str, prefer_gpu: bool = True) -> PhotoGuardEncoder:
+    """Load only the Stable Diffusion VAE, not the UNet or text encoder."""
+    try:
+        import torch
+        from diffusers import AutoencoderKL
+    except ImportError as exc:
+        raise RuntimeError(
+            "PhotoGuard modes need torch and diffusers. Install backend/requirements-photoguard.txt, then restart Vision."
+        ) from exc
+    try:
+        device = torch.device("cuda" if prefer_gpu and torch.cuda.is_available() else "cpu")
+        vae = AutoencoderKL.from_pretrained(model_id, subfolder="vae", torch_dtype=torch.float32).to(device).eval()
+    except Exception as exc:
+        logger.exception("Failed to load the PhotoGuard VAE")
+        raise RuntimeError(
+            f"Could not load the VAE from '{model_id}' ({type(exc).__name__}: {exc}). "
+            "Check the model id and your internet connection (first run downloads about 0.3 GB)."
+        ) from exc
+    for parameter in vae.parameters():
+        parameter.requires_grad_(False)
+    scale = float(vae.config.scaling_factor)
+
+    def encode(x):
+        return vae.encode(x).latent_dist.mean * scale
+
+    return PhotoGuardEncoder(encode=encode, device=device, model_id=model_id)
+
+
 @lru_cache(maxsize=1)
 def load_photoguard_models(model_id: str, denoise_steps: int = 4, prefer_gpu: bool = True) -> PhotoGuardModels:
     try:

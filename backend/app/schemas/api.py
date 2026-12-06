@@ -29,8 +29,9 @@ class PhotoGuardRequest(BaseModel):
     filename: str | None = Field(default=None, max_length=255)
     mode: Literal["encoder", "diffusion"] = "encoder"
     budget: float = Field(default=12.0, ge=0, le=32)
-    iterations: int = Field(default=200, ge=1, le=1000)
-    max_side: int = Field(default=512, ge=64, le=2048)
+    # None = pick by device: CPU 100 iterations at 256 px, GPU 200 at 512 px.
+    iterations: int | None = Field(default=None, ge=1, le=1000)
+    max_side: int | None = Field(default=None, ge=64, le=2048)
     target: Literal["gray", "black"] = "gray"
     seed: int = Field(default=42, ge=0, le=2**31 - 1)
 
