@@ -46,3 +46,22 @@
  .form-grid { grid-template-columns:1fr; } .comparison { height:300px; } .image-meta { flex-wrap:wrap; gap:8px 14px; }
  .history-panel { padding:18px 16px; }
 }
+
+/* Method picker and result explanation */
+.method-list { display:grid; gap:8px; }
+.method-card { text-align:left; border:1px solid #cbd2cc; background:#f9faf8; color:#26312d; padding:11px 13px; cursor:pointer; display:grid; gap:3px; }
+.method-card strong { font-size:13px; font-weight:500; }
+.method-card small { font-size:10px; color:#7a8580; }
+.method-card:hover:not(:disabled) { border-color:#3c8477; }
+.method-card.active { border-color:#2d776c; background:#dce5df; box-shadow:inset 3px 0 0 #2d776c; }
+.method-card:disabled { opacity:.5; cursor:not-allowed; }
+.form-grid.single-control { gap:20px; }
+.result-explain { margin:0 0 4px; padding:13px 14px; background:#e8efeb; color:#42685e; }
+.result-explain div { display:flex; justify-content:space-between; gap:12px; align-items:baseline; font-size:12px; }
+.result-explain strong { font-size:15px; font-weight:500; color:#1d5e56; white-space:nowrap; }
+.result-explain p { margin:8px 0 0; font-size:11px; line-height:1.55; }
+.app.dark .method-card { background:#202925; border-color:#46564d; color:#e4ebe6; }
+.app.dark .method-card.active { background:#2b3a33; border-color:#5aa595; }
+.app.dark .method-card small { color:#9aa9a0; }
+.app.dark .result-explain { background:#2b3a33; color:#b5cfc2; }
+.app.dark .result-explain strong { color:#a7d2c3; }

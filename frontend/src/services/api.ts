@@ -1,4 +1,4 @@
-import type { HistoryItem, ProcessResult } from "../types";
+import type { Capabilities, HistoryItem, PhotoGuardResult, ProcessResult } from "../types";
 
 const API = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
 const endpoint = (path: string) => API + path;
@@ -54,3 +54,20 @@ export async function protectImage(imageId: string, filename: string, budget: nu
   }>;
 }
 
+export async function getCapabilities(): Promise<Capabilities> {
+  const response = await fetch(endpoint("/api/v1/capabilities"));
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<Capabilities>;
+}
+
+export async function photoGuardImage(
+  imageId: string, filename: string, mode: "encoder" | "diffusion",
+  budget: number, iterations: number, maxSide: number,
+) {
+  const response = await fetch(endpoint("/api/v1/protection/photoguard"), {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ image_id: imageId, filename, mode, budget, iterations, max_side: maxSide, target: "gray", seed: 42 }),
+  });
+  if (!response.ok) throw new Error(await parseError(response));
+  return response.json() as Promise<PhotoGuardResult>;
+}

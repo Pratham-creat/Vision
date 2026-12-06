@@ -50,7 +50,7 @@ def validate_image_id(image_id: str) -> str:
 @router.get("/capabilities")
 def capabilities() -> dict:
     photoguard_ready = importlib.util.find_spec("diffusers") is not None and importlib.util.find_spec("torch") is not None
-    return {"methods": ["rgb", "chrominance", "perceptual", "combined"], "protection": ["adversarial", "photoguard-encoder", "photoguard-diffusion"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False, "protection_models_configured": importlib.util.find_spec("facenet_pytorch") is not None, "protection_model": "built-in FaceNet (downloaded on first use)", "photoguard_configured": photoguard_ready, "photoguard_model_id": settings.photoguard_model_id}
+    return {"methods": ["rgb", "chrominance", "perceptual", "combined"], "protection": ["adversarial", "photoguard-encoder", "photoguard-diffusion"], "formats": ["jpg", "jpeg", "png", "webp"], "ai_evaluation": False, "protection_models_configured": importlib.util.find_spec("facenet_pytorch") is not None, "protection_model": "built-in FaceNet (downloaded on first use)", "photoguard_configured": photoguard_ready, "cuda_available": has_cuda(), "photoguard_model_id": settings.photoguard_model_id}
 
 
 @router.post("/images/upload")

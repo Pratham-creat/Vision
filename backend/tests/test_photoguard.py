@@ -184,3 +184,13 @@ def test_photoguard_route_reports_missing_diffusers(monkeypatch):
         image_id = _upload(client)
         response = client.post("/api/v1/protection/photoguard", json={"image_id": image_id})
         assert response.status_code == 503
+
+
+def test_capabilities_reports_photoguard_and_cuda_flags():
+    from fastapi.testclient import TestClient
+    from backend.app.main import app
+
+    with TestClient(app) as client:
+        body = client.get("/api/v1/capabilities").json()
+    assert "photoguard-encoder" in body["protection"] and "photoguard-diffusion" in body["protection"]
+    assert isinstance(body["cuda_available"], bool) and isinstance(body["photoguard_configured"], bool)

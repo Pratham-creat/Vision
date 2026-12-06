@@ -1,4 +1,6 @@
-export type Method = "adversarial" | "rgb" | "chrominance" | "perceptual" | "combined";
+export type Method = "adversarial" | "photoguard-encoder" | "photoguard-diffusion" | "rgb" | "chrominance" | "perceptual" | "combined";
+export type Capabilities = { photoguard_configured: boolean; cuda_available: boolean; photoguard_model_id?: string };
+export type PhotoGuardResult = ProcessResult & { mode: string; model_id: string; loss_before: number; loss_after: number; max_channel_delta: number; working_height: number; working_width: number };
 export type Metrics = {
   psnr: number;
   ssim: number;
