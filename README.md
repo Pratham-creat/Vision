@@ -2,7 +2,7 @@
 
 VISION is a local image-protection prototype that applies bounded adversarial pixel perturbations to a detected face and measures resulting image-quality changes. Its built-in experimental objective uses two pretrained FaceNet identity encoders.
 
-**Important:** this is a FaceNet identity-embedding baseline inspired by research such as PhotoGuard. It is not an implementation of the original PhotoGuard method and does not guarantee prevention of AI editing, face swaps, morphing, or deepfakes.
+**Important:** the default `adversarial` mode is a FaceNet identity-embedding baseline. Separate, optional **PhotoGuard-style modes** (`photoguard-encoder`, `photoguard-diffusion`) implement the encoder and diffusion attacks from the PhotoGuard paper against a Stable Diffusion inpainting model; see `docs/AI_PROTECTION.md`. Neither guarantees prevention of AI editing, face swaps, morphing, or deepfakes, and the PhotoGuard modes have not been benchmarked against MIT's reference results.
 
 ## Main workflow
 
@@ -84,6 +84,7 @@ VITE_API_URL=http://localhost:8000
 - `GET /health`
 - `POST /api/v1/images/upload`
 - `POST /api/v1/protection/optimize`
+- `POST /api/v1/protection/photoguard` (`mode`: `encoder` or `diffusion`; needs `backend/requirements-photoguard.txt` and, realistically, a CUDA GPU)
 - `GET /api/v1/images/history`
 - `GET /api/v1/images/{image_id}/download?variant=original|modified|difference`
 
