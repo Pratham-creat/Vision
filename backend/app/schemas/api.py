@@ -24,6 +24,17 @@ class ProtectionRequest(BaseModel):
     eot_samples: int = Field(default=4, ge=1, le=16)
 
 
+class PhotoGuardRequest(BaseModel):
+    image_id: str
+    filename: str | None = Field(default=None, max_length=255)
+    mode: Literal["encoder", "diffusion"] = "encoder"
+    budget: float = Field(default=12.0, ge=0, le=32)
+    iterations: int = Field(default=200, ge=1, le=1000)
+    max_side: int = Field(default=512, ge=64, le=2048)
+    target: Literal["gray", "black"] = "gray"
+    seed: int = Field(default=42, ge=0, le=2**31 - 1)
+
+
 class MetricsResponse(BaseModel):
     psnr: float
     ssim: float
@@ -52,6 +63,16 @@ class ProtectionResponse(ProcessResponse):
     objective_before: float
     objective_after: float
     max_channel_delta: int
+
+
+class PhotoGuardResponse(ProcessResponse):
+    mode: str
+    model_id: str
+    loss_before: float
+    loss_after: float
+    max_channel_delta: int
+    working_height: int
+    working_width: int
 
 
 class AIRequest(BaseModel):

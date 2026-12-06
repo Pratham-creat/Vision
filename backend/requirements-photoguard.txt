@@ -1,0 +1,6 @@
+# Optional: PhotoGuard-style attacks against Stable Diffusion inpainting.
+# A CUDA GPU is strongly recommended; the diffusion attack needs a lot of VRAM.
+torch>=2.2.0
+diffusers>=0.27.0
+transformers>=4.38.0
+accelerate>=0.27.0
